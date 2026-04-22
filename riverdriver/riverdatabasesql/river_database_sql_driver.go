@@ -258,6 +258,14 @@ func (e *Executor) JobDelete(ctx context.Context, params *riverdriver.JobDeleteP
 }
 
 func (e *Executor) JobDeleteBefore(ctx context.Context, params *riverdriver.JobDeleteBeforeParams) (int, error) {
+	additionalWhereClause := "true"
+	if params.AdditionalWhereClause != "" {
+		additionalWhereClause = params.AdditionalWhereClause
+	}
+	ctx = sqlctemplate.WithReplacements(ctx, map[string]sqlctemplate.Replacement{
+		"additional_where_clause": {Value: additionalWhereClause},
+	}, nil)
+
 	res, err := dbsqlc.New().JobDeleteBefore(schemaTemplateParam(ctx, params.Schema), e.dbtx, &dbsqlc.JobDeleteBeforeParams{
 		CancelledDoDelete:           params.CancelledDoDelete,
 		CancelledFinalizedAtHorizon: params.CancelledFinalizedAtHorizon,

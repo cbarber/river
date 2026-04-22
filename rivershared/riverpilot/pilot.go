@@ -28,6 +28,15 @@ type Pilot interface {
 	// conceivably be changed.)
 	JobCleanerQueuesExcluded() []string
 
+	// JobCleanerAdditionalWhereClause returns an optional SQL fragment that is
+	// ANDed into the JobDeleteBefore candidate-selection subquery, allowing
+	// plugins to prevent deletion of jobs that must be retained for their own
+	// reasons. The fragment may reference the outer river_job row by its
+	// unqualified column names. An empty string means no additional filtering.
+	//
+	// This is not stable, i.e. the same string value must always be returned.
+	JobCleanerAdditionalWhereClause() string
+
 	JobGetAvailable(
 		ctx context.Context,
 		exec riverdriver.Executor,

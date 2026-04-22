@@ -170,6 +170,7 @@ WHERE id IN (
             @queues_included::text[] IS NULL
             OR queue = any(@queues_included)
         )
+        AND /* TEMPLATE_BEGIN: additional_where_clause */ true /* TEMPLATE_END */
     ORDER BY id
     LIMIT @max::bigint
 );
