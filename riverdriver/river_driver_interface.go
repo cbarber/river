@@ -386,6 +386,13 @@ type JobDeleteBeforeParams struct {
 	QueuesExcluded              []string
 	QueuesIncluded              []string
 	Schema                      string
+	// AdditionalWhereClause is an optional SQL fragment ANDed into the
+	// candidate-selection subquery of JobDeleteBefore. It may reference the
+	// outer river_job row by its unqualified column names. An empty string
+	// means no additional filtering. Injected by plugins via the Pilot
+	// interface so that plugin-specific metadata conventions (e.g. workflow
+	// dependency tracking in River Pro) stay out of the OSS driver SQL.
+	AdditionalWhereClause string
 }
 
 type JobDeleteManyParams struct {

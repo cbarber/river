@@ -243,6 +243,79 @@ func exerciseJobDelete[TTx any](ctx context.Context, t *testing.T, executorWithT
 			require.NoError(t, err)
 		})
 
+		t.Run("SkipWorkflowDeps", func(t *testing.T) {
+			t.Parallel()
+
+			exec, bundle := setup(ctx, t)
+
+			if bundle.driver.DatabaseName() == databaseNameSQLite {
+				t.Logf("Skipping JobDeleteBefore SkipWorkflowDeps test for SQLite")
+				return
+			}
+
+			// completedDep is a completed workflow task that is still
+			// referenced by a non-terminal sibling; it must not be deleted.
+			completedDep := testfactory.Job(ctx, t, exec, &testfactory.JobOpts{
+				FinalizedAt: &beforeHorizon,
+				Metadata:    []byte(`{"workflow_id":"wf1","task":"task-a"}`),
+				State:       ptrutil.Ptr(rivertype.JobStateCompleted),
+			})
+
+			// pendingDependent depends on completedDep via deps metadata.
+			_ = testfactory.Job(ctx, t, exec, &testfactory.JobOpts{
+				Metadata: []byte(`{"workflow_id":"wf1","task":"task-b","deps":["task-a"]}`),
+				State:    ptrutil.Ptr(rivertype.JobStatePending),
+			})
+
+			// unrelatedCompleted has no workflow metadata; must be deleted normally.
+			unrelatedCompleted := testfactory.Job(ctx, t, exec, &testfactory.JobOpts{
+				FinalizedAt: &beforeHorizon,
+				State:       ptrutil.Ptr(rivertype.JobStateCompleted),
+			})
+
+			// completedInFinishedWorkflow: all siblings are terminal, so safe to delete.
+			completedInFinishedWorkflow := testfactory.Job(ctx, t, exec, &testfactory.JobOpts{
+				FinalizedAt: &beforeHorizon,
+				Metadata:    []byte(`{"workflow_id":"wf2","task":"task-a"}`),
+				State:       ptrutil.Ptr(rivertype.JobStateCompleted),
+			})
+			_ = testfactory.Job(ctx, t, exec, &testfactory.JobOpts{
+				FinalizedAt: &beforeHorizon,
+				Metadata:    []byte(`{"workflow_id":"wf2","task":"task-b","deps":["task-a"]}`),
+				State:       ptrutil.Ptr(rivertype.JobStateCompleted),
+			})
+
+			numDeleted, err := exec.JobDeleteBefore(ctx, &riverdriver.JobDeleteBeforeParams{
+				AdditionalWhereClause: `NOT EXISTS (
+					SELECT 1 FROM river_job sibling
+					WHERE sibling.metadata->>'workflow_id' = river_job.metadata->>'workflow_id'
+					  AND river_job.metadata->>'workflow_id' IS NOT NULL
+					  AND sibling.state NOT IN ('cancelled', 'completed', 'discarded')
+					  AND sibling.metadata ? 'workflow_id'
+					  AND sibling.metadata->'deps' ? (river_job.metadata->>'task')
+				)`,
+				CancelledDoDelete:           true,
+				CancelledFinalizedAtHorizon: horizon,
+				CompletedDoDelete:           true,
+				CompletedFinalizedAtHorizon: horizon,
+				DiscardedDoDelete:           true,
+				DiscardedFinalizedAtHorizon: horizon,
+				Max:                         1_000,
+			})
+			require.NoError(t, err)
+			require.Equal(t, 2, numDeleted) // unrelated + finished-workflow dep
+
+			// Protected: still present
+			_, err = exec.JobGetByID(ctx, &riverdriver.JobGetByIDParams{ID: completedDep.ID})
+			require.NoError(t, err)
+
+			// Deleted: no live dependents
+			_, err = exec.JobGetByID(ctx, &riverdriver.JobGetByIDParams{ID: unrelatedCompleted.ID})
+			require.ErrorIs(t, err, rivertype.ErrNotFound)
+			_, err = exec.JobGetByID(ctx, &riverdriver.JobGetByIDParams{ID: completedInFinishedWorkflow.ID})
+			require.ErrorIs(t, err, rivertype.ErrNotFound)
+		})
+
 		t.Run("QueuesIncluded", func(t *testing.T) {
 			t.Parallel()
 

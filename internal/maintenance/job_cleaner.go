@@ -60,6 +60,13 @@ type JobCleanerConfig struct {
 	// Postgres to default to `search_path`.
 	Schema string
 
+	// AdditionalWhereClause is an optional SQL fragment ANDed into the
+	// candidate-selection subquery of JobDeleteBefore. Populated from
+	// Pilot.JobCleanerAdditionalWhereClause() so that plugins can protect
+	// their own job categories without coupling OSS SQL to plugin-specific
+	// metadata conventions.
+	AdditionalWhereClause string
+
 	// Timeout of the individual queries in the job cleaner.
 	Timeout time.Duration
 }
@@ -112,12 +119,13 @@ func NewJobCleaner(archetype *baseservice.Archetype, config *JobCleanerConfig, e
 
 	return baseservice.Init(archetype, &JobCleaner{
 		Config: (&JobCleanerConfig{
+			AdditionalWhereClause:       config.AdditionalWhereClause,
 			BatchSizes:                  batchSizes,
 			CancelledJobRetentionPeriod: cmp.Or(config.CancelledJobRetentionPeriod, riversharedmaintenance.CancelledJobRetentionPeriodDefault),
 			CompletedJobRetentionPeriod: cmp.Or(config.CompletedJobRetentionPeriod, riversharedmaintenance.CompletedJobRetentionPeriodDefault),
 			DiscardedJobRetentionPeriod: cmp.Or(config.DiscardedJobRetentionPeriod, riversharedmaintenance.DiscardedJobRetentionPeriodDefault),
-			QueuesExcluded:              config.QueuesExcluded,
 			Interval:                    cmp.Or(config.Interval, riversharedmaintenance.JobCleanerIntervalDefault),
+			QueuesExcluded:              config.QueuesExcluded,
 			Schema:                      config.Schema,
 			Timeout:                     cmp.Or(config.Timeout, riversharedmaintenance.JobCleanerTimeoutDefault),
 		}).mustValidate(),
@@ -197,6 +205,7 @@ func (s *JobCleaner) runOnce(ctx context.Context) (*jobCleanerRunOnceResult, err
 			defer cancelFunc()
 
 			numDeleted, err := s.exec.JobDeleteBefore(ctx, &riverdriver.JobDeleteBeforeParams{
+				AdditionalWhereClause:       s.Config.AdditionalWhereClause,
 				CancelledDoDelete:           s.Config.CancelledJobRetentionPeriod != -1,
 				CancelledFinalizedAtHorizon: time.Now().Add(-s.Config.CancelledJobRetentionPeriod),
 				CompletedDoDelete:           s.Config.CompletedJobRetentionPeriod != -1,
